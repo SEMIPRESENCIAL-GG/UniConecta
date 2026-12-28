@@ -25,7 +25,11 @@ const SUPABASE_URL = "https://dgyvuatwoktyuitcnrkp.supabase.co";
 const SUPABASE_PUBLIC_KEY = "sb_publishable_gKxjPpx40p7VdVSKm2J2jA_QQiMeNgr";
 let db=null, perfil=null, current="#inicio", publicCache={}, screenToken=0, adminRows=[], adminSchema=null, adminSearch="", ticketMode="tabela";
 const RECOVERY_REDIRECT = "https://semipresencial-gg.github.io/UniConecta/?recuperar=1";
-let recoveryActive = new URLSearchParams(location.search).get("recuperar")==="1" || new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
+const initialAuthHash = new URLSearchParams(location.hash.slice(1));
+const inviteToken = initialAuthHash.get("type")==="invite" ? initialAuthHash.get("access_token") : null;
+let inviteActive = new URLSearchParams(location.search).get("convite")==="1" || initialAuthHash.get("type")==="invite";
+let recoveryActive = inviteActive || new URLSearchParams(location.search).get("recuperar")==="1" || initialAuthHash.get("type")==="recovery";
+let inviteUserId = null;
 let recoveryAuthorized = false;
 let recoveryMessage = "";
 const $=id=>document.getElementById(id);
@@ -37,7 +41,7 @@ const ready=()=>!!db;
 const configNote=()=>'<div class="notice warn">A conexão com o banco ainda não está configurada. A versão visual está disponível; os dados e o login serão ativados após a configuração da chave pública.</div>';
 const errorNote=()=>'<div class="notice error">Não foi possível consultar o banco de dados. Confira sua conexão ou tente novamente mais tarde.</div>';
 const publicLinks=[["cursos","Cursos"],["polos","Polos"],["horarios","Grade de horários"],["calendario","Calendário"],["estagios","Estágios"],["comunicados","Comunicados"]];
-const adminLinks=[["painel","⌂","Visão geral"],["alunos","♙","Base de alunos"],["calendario-admin","▦","Calendário gerencial"],["cursos-admin","▣","Cursos"],["polos-admin","⌖","Polos"],["horarios-admin","◫","Grade de horários"],["estagios-admin","▤","Gestão de estágios"],["tickets","☷","Central de tickets"],["comunicados-admin","☰","Comunicados"],["relatorios","▥","Relatórios"],["administracao","⚙","Administração"]];
+const adminLinks=[["painel","⌂","Visão geral"],["alunos","♙","Base de alunos"],["calendario-admin","▦","Calendário gerencial"],["cursos-admin","▣","Cursos"],["polos-admin","⌖","Polos"],["horarios-admin","◫","Grade de horários"],["estagios-admin","▤","Gestão de estágios"],["tickets","☷","Central de tickets"],["comunicados-admin","☰","Comunicados"],["relatorios","▥","Relatórios"],["usuarios","♙","Usuários"]];
 const nav=(route)=>{location.hash=route};
 const days=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const dateFmt=v=>v?String(v).slice(0,10).split("-").reverse().join("/"):"—";
@@ -48,7 +52,7 @@ function heading(t,d,extra=""){return '<div class="page-title"><div><h1>'+e(t)+'
 function appError(msg){return '<div class="notice error">'+e(msg)+'</div>'}
 function shell(route,html){return '<div class="shell"><aside class="sidebar" id="sidebar"><h4>Gestão operacional</h4>'+adminLinks.map(([r,i,t])=>'<button class="side-btn '+(route===r?'active':'')+'" data-go="'+r+'"><span>'+i+'</span>'+e(t)+'</button>').join("")+'<hr style="border:0;border-top:1px solid #ffffff22"><button class="side-btn" data-go="inicio">↗　Área pública</button></aside><section class="workspace">'+html+'</section></div>'}
 function header(route){const a=route.startsWith("admin/")||route==="painel"||adminLinks.some(x=>x[0]===route);$("header").innerHTML='<button class="hamburger" type="button" aria-label="Abrir menu" id="menu">☰</button><div class="logo" data-go="inicio" role="button" tabindex="0">Uni<span>Conecta</span></div><div class="brand-divider">Grupo Gavinho</div>'+(a?'<div class="spacer"></div>': '<nav id="public-nav">'+publicLinks.map(([r,t])=>'<button class="navlink '+(r===route?'active':'')+'" data-go="'+r+'">'+e(t)+'</button>').join("")+'</nav>')+(perfil?'<div class="user"><button class="btn light sm" data-go="painel">'+e(perfil.nome||"Minha conta")+'</button> <button class="btn light sm" id="logout">Sair</button></div>':'<button class="btn user" data-go="login">Entrar</button>');$("menu").onclick=()=>{($("sidebar")||$("public-nav"))?.classList.toggle("open")};if($("logout"))$("logout").onclick=logout}
-function home(){return '<section class="home"><div class="intro"><h1>Portal do Semipresencial</h1><p>Rio de Janeiro e São Paulo</p><div class="accent"></div></div><div class="homegrid"><article class="access"><div class="access-top"><div class="symbol">◎</div><div><h2>Acesso público</h2><p>Informações acadêmicas e orientações</p></div></div><div class="access-body"><ul><li>Cursos e polos</li><li>Grade de horários</li><li>Calendário público</li><li>Orientações de estágio</li><li>Comunicados</li></ul><button class="btn" data-go="cursos">Acessar informações</button></div></article><article class="access admin"><div class="access-top"><div class="symbol">▣</div><div><h2>Área administrativa</h2><p>Exclusivo para colaboradores autorizados</p></div></div><div class="access-body"><ul><li>Base de alunos</li><li>Calendário gerencial</li><li>Gestão de estágios</li><li>Central de tickets</li><li>Relatórios e administração</li></ul><button class="btn" data-go="'+(perfil?"painel":"login")+'">'+(perfil?"Acessar painel":"Entrar")+'</button></div></article></div></section>'}
+function home(){return '<section class="home"><div class="intro"><h1>Portal do Semipresencial</h1><p>Rio de Janeiro e São Paulo</p><div class="accent"></div></div><div class="homegrid"><article class="access"><div class="access-top"><div class="symbol">◎</div><div><h2>Acesso público</h2><p>Informações acadêmicas e orientações</p></div></div><div class="access-body"><ul><li>Cursos e polos</li><li>Grade de horários</li><li>Calendário público</li><li>Orientações de estágio</li><li>Comunicados</li></ul><button class="btn" data-go="cursos">Acessar informações</button></div></article><article class="access admin"><div class="access-top"><div class="symbol">▣</div><div><h2>Área administrativa</h2><p>Exclusivo para colaboradores autorizados</p></div></div><div class="access-body"><ul><li>Base de alunos</li><li>Calendário gerencial</li><li>Gestão de estágios</li><li>Central de tickets</li><li>Relatórios e usuários</li></ul><button class="btn" data-go="'+(perfil?"painel":"login")+'">'+(perfil?"Acessar painel":"Entrar")+'</button></div></article></div></section>'}
 function login(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Gestão do<br>Semipresencial<br><span style="color:#39d4df">RJ e SP</span></h1><p>Gestão acadêmica e operacional em um único ambiente.</p></div><div class="login-form"><form id="login-form" class="login-card"><h1>Acesso administrativo</h1><p class="muted">Entre com a conta institucional autorizada.</p>'+(!ready()?configNote():'')+'<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Entrar</button><div id="login-msg"></div><button type="button" class="btn secondary" data-go="recuperar">Esqueceu sua senha?</button><button type="button" class="btn secondary" data-go="inicio">Voltar à página inicial</button></form></div></section>'}
 function recoveryRequest(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de acesso</h1><p>Utilize seu e-mail cadastrado para receber um link de redefinição de senha.</p></div><div class="login-form"><form id="recovery-request" class="login-card"><h1>Esqueceu sua senha?</h1><p class="muted">Informe o e-mail utilizado para acessar o portal.</p>'+(!ready()?configNote():'')+'<label for="recover-email">E-mail cadastrado</label><input id="recover-email" type="email" autocomplete="email" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Enviar link de recuperação</button><div id="recovery-msg" role="status"></div><button type="button" class="btn secondary" data-go="login">Voltar ao login</button></form></div></section>'}
 async function requestRecovery(ev){
@@ -63,6 +67,10 @@ async function requestRecovery(ev){
     }catch{msg.innerHTML=errorNote()}finally{btn.disabled=false}
 }
 function resetView(){
+    if(inviteActive){
+        if(!recoveryAuthorized)return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Bem-vindo ao UniConecta</h1></div><div class="login-form"><div class="login-card"><h1>Ativar sua conta</h1><div class="notice warn">Convite inválido, expirado ou já utilizado. Solicite auxílio ao administrador.</div><button class="btn" type="button" id="cancel-reset">Voltar ao login</button></div></div></section>';
+        return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Bem-vindo ao UniConecta</h1><p>Conclua a ativação da sua conta institucional.</p></div><div class="login-form"><form id="reset-form" class="login-card"><h1>Crie sua senha</h1><p class="muted">Defina uma senha forte com pelo menos 8 caracteres.</p><label for="new-password">Nova senha</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" required><label for="confirm-password">Confirmar senha</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required><button class="btn" type="submit">Ativar minha conta</button><div id="reset-msg" role="status"></div><button type="button" class="btn secondary" id="cancel-reset">Cancelar e voltar ao login</button></form></div></section>';
+    }
     if(!recoveryAuthorized)return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de senha</h1></div><div class="login-form"><div class="login-card"><h1>Redefinir senha</h1><div class="notice warn">Não foi possível validar este link. Caso esteja expirado, solicite um novo link de recuperação.</div><button class="btn" type="button" id="new-recovery">Solicitar novo link</button></div></div></section>';
     return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Defina sua nova senha</h1></div><div class="login-form"><form id="reset-form" class="login-card"><h1>Redefinir senha</h1><p class="muted">Escolha uma senha forte com pelo menos 8 caracteres.</p><label for="new-password">Nova senha</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" required><label for="confirm-password">Confirmar nova senha</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required><button class="btn" type="submit">Salvar nova senha</button><div id="reset-msg" role="status"></div><button type="button" class="btn secondary" id="cancel-reset">Cancelar e voltar ao login</button></form></div></section>'
 }
@@ -72,7 +80,7 @@ function leaveRecovery(){
     render();
 }
 async function cancelReset(){
-    recoveryAuthorized=false;recoveryActive=false;perfil=null;
+    recoveryAuthorized=false;recoveryActive=false;inviteActive=false;inviteUserId=null;perfil=null;
     if(db)await db.auth.signOut({scope:"local"});
     history.replaceState(null,"",location.pathname+"#login");render();
 }
@@ -84,11 +92,16 @@ async function updatePassword(ev){
     if(pw.length<8){msg.innerHTML=appError("A senha deve ter pelo menos 8 caracteres.");return}
     const button=ev.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
     try{
+        if(inviteActive){
+            const {data,error}=await db.auth.getUser();
+            if(error||!data?.user||data.user.id!==inviteUserId){msg.innerHTML=appError("Sessão do convite inválida. Solicite auxílio ao administrador.");button.disabled=false;return}
+        }
         const {error}=await db.auth.updateUser({password:pw});
         if(error){msg.innerHTML=appError("Não foi possível atualizar a senha. Confira os requisitos ou solicite um novo link.");button.disabled=false;return}
-        recoveryAuthorized=false;recoveryActive=false;perfil=null;
+        const wasInvite=inviteActive;
+        recoveryAuthorized=false;recoveryActive=false;inviteActive=false;inviteUserId=null;perfil=null;
         await db.auth.signOut({scope:"local"});
-        recoveryMessage="Senha atualizada com sucesso. Entre utilizando a nova senha.";
+        recoveryMessage=wasInvite?"Senha definida com sucesso. Entre utilizando o seu e-mail e a nova senha.":"Senha atualizada com sucesso. Entre utilizando a nova senha.";
         history.replaceState(null,"",location.pathname+"#login");
         render();
     }catch{msg.innerHTML=errorNote();button.disabled=false}
@@ -131,15 +144,100 @@ function displayAdminRows(){if(!$("admin-result")||!adminSchema)return;const row
 async function renderTable(route,token){adminSchema=route==="estagios-admin"?F[stageTab]:F[route];if(!adminSchema)return;adminRows=[];adminSearch="";const s=adminSchema;let tabs=route==="estagios-admin"?stageTabs():"";$("app").innerHTML=shell(route,heading(route==="estagios-admin"?"Gestão de estágios":s.title,s.desc||s.title,'<button class="btn" id="new-row">+ Novo registro</button>')+tabs+'<div class="card"><div class="filters"><div class="filter"><label for="admin-search">Pesquisar registros</label><input id="admin-search" placeholder="Nome, curso, polo ou informação"></div>'+(s.table==="uc_tickets"?'<button class="btn secondary" id="ticket-table">Tabela</button><button class="btn secondary" id="ticket-kanban">Kanban</button>':"")+'</div><div id="admin-result" class="loading">Carregando…</div></div>');$("new-row").onclick=()=>openForm(s,null);$("admin-search").oninput=ev=>{adminSearch=ev.target.value;displayAdminRows()};if($("ticket-table")){$("ticket-table").onclick=()=>{ticketMode="tabela";displayAdminRows()};$("ticket-kanban").onclick=()=>{ticketMode="kanban";displayAdminRows()}}try{const rows=await fetchRows(s.table,"id,"+s.fields.map(f=>f.key).join(","),{order:"id"});if(token!==screenToken)return;adminRows=rows;await Promise.all(s.fields.filter(f=>f.type==="relation").map(async f=>{try{let records=await fetchRows(f.options[0],"id,"+f.options[1]);f.lookup=Object.fromEntries(records.map(a=>[a.id,a[f.options[1]]]))}catch{f.lookup={}}}));if(token!==screenToken)return;$("admin-result").className="";displayAdminRows()}catch{if(token===screenToken)$("admin-result").innerHTML=errorNote()}}
 function formField(f,val){let value=val??"";let id="f-"+f.key;let req=f.required?" required":"";let html;if(f.type==="textarea"){html='<textarea id="'+id+'" name="'+f.key+'"'+req+'>'+e(value)+'</textarea>'}else if(["select","weekday","boolean","relation"].includes(f.type)){let options=f.type==="weekday"?days.map((d,i)=>[i+1,d]):f.type==="boolean"?[["true","Sim"],["false","Não"]]:f.type==="relation"?Object.entries(f.lookup||{}):f.options.map(v=>[v,v]);if(f.type==="boolean"&&value==="")value=f.key==="ativo"?"true":"false";html='<select id="'+id+'" name="'+f.key+'"'+req+'>'+(f.type==="boolean"?"":'<option value="">Selecione</option>')+options.map(([v,l])=>'<option value="'+e(v)+'"'+(String(v)===String(value)?" selected":"")+'>'+e(l)+'</option>').join("")+((value!==""&&!options.some(([v])=>String(v)===String(value)))?'<option selected value="'+e(value)+'">'+e(value)+'</option>':"")+'</select>'}else{html='<input id="'+id+'" name="'+f.key+'" type="'+f.type+'" value="'+e(value)+'"'+req+(f.type==="number"?' min="0" step="1"':"")+'>'}return '<div class="'+(f.type==="textarea"?"wide":"")+'"><label for="'+id+'">'+e(f.label)+(f.required?" *":"")+'</label>'+html+'</div>'}
 async function openForm(s,row){if(!perfil||perfil.perfil!=="administrador")return;const token=screenToken;await Promise.all(s.fields.filter(f=>f.type==="relation"&&!f.lookup).map(async f=>{try{let records=await fetchRows(f.options[0],"id,"+f.options[1]);f.lookup=Object.fromEntries(records.map(a=>[a.id,a[f.options[1]]]))}catch{f.lookup={}}}));if(token!==screenToken)return;$("modal-root").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>'+e(row?"Editar registro":"Novo registro")+'</h2><form id="record-form"><div class="form-grid">'+s.fields.map(f=>formField(f,row?.[f.key])).join("")+'</div><div id="record-msg"></div><div class="actions">'+(row?'<button type="button" class="btn danger sm" id="delete-row">Excluir</button>':"")+'<div class="spacer"></div><button type="button" class="btn secondary" id="close-modal">Cancelar</button><button type="submit" class="btn">Salvar</button></div></form></div></div>';$("close-modal").onclick=()=>{$("modal-root").innerHTML=""};$("record-form").onsubmit=async ev=>{ev.preventDefault();const button=ev.target.querySelector('button[type="submit"]');button.disabled=true;let values={};for(const f of s.fields){let v=$("f-"+f.key).value.trim();values[f.key]=f.type==="boolean"?v==="true":v===""?null:["number","weekday"].includes(f.type)?Number(v):v}try{const query=row?db.from(s.table).update(values).eq("id",row.id):db.from(s.table).insert(values);const {data,error}=await query.select("id");if(error||!data?.length)throw error||Error("Sem alteração");$("modal-root").innerHTML="";render()}catch{$("record-msg").innerHTML=appError("Não foi possível salvar. Verifique os campos obrigatórios e as permissões.");button.disabled=false}};if($("delete-row"))$("delete-row").onclick=async()=>{if(!confirm("Excluir este registro? A ação pode ser irreversível."))return;const {data,error}=await db.from(s.table).delete().eq("id",row.id).select("id");if(error||!data?.length){$("record-msg").innerHTML=appError("Não foi possível excluir. O registro pode possuir vínculos ou a permissão foi negada.");return}$("modal-root").innerHTML="";render()}}
-function administration(){return shell("administracao",heading("Administração","Seu perfil de acesso ao UniConecta.")+'<div class="card"><h2>Minha conta</h2><p><strong>Nome:</strong> '+e(perfil.nome)+'</p><p><strong>Perfil:</strong> '+e(perfil.perfil)+'</p><p><strong>Situação:</strong> <span class="tag status-on">Ativo</span></p><div class="notice">O cadastro de novos usuários e a alteração de permissões serão configurados em uma próxima etapa. Não é possível alterar seu próprio perfil pelo portal.</div></div>')}
-async function render(){let token=++screenToken;const route=recoveryActive?"redefinir":(location.hash.slice(1)||"inicio");current=route;const isAdmin=adminLinks.some(x=>x[0]===route);$("modal-root").innerHTML="";$("footer").classList.toggle("hide",isAdmin&&!!perfil);if(isAdmin&&(!perfil||perfil.perfil!=="administrador")){nav("login");return}header(route);if(route==="inicio")$("app").innerHTML=home();else if(route==="login"){$("app").innerHTML=login();$("login-form").onsubmit=signIn;if(recoveryMessage){$("login-msg").innerHTML='<div class="notice">'+e(recoveryMessage)+'</div>';recoveryMessage=""}}
+let usersRows=[];
+const rolesDisplay={administrador:"Administrador",colaborador:"Colaborador",consulta:"Consulta"};
+function renderUserList(){
+    if(!$("users-result")) return;
+    const q=($("user-search")?.value||"").trim().toLowerCase();
+    const rows=usersRows.filter(r=>[r.nome,r.email,rolesDisplay[r.perfil],r.ativo?"Ativo":"Inativo"].some(x=>String(x||"").toLowerCase().includes(q)));
+    $("users-result").innerHTML=tableHTML(["Nome","E-mail institucional","Perfil","Situação","Ações"],rows.map(r=>[
+        '<strong>'+e(r.nome||"Sem nome")+'</strong>'+(r.usuario_id===perfil.usuario_id?' <span class="tag">Você</span>':''),
+        e(r.email||"—"),e(rolesDisplay[r.perfil]||r.perfil),
+        '<span class="tag '+(r.ativo?"status-on":"status-off")+'">'+(r.ativo?"Ativo":"Inativo")+'</span>',
+        r.usuario_id===perfil.usuario_id?'<span class="muted">Meu acesso</span>':'<button class="btn secondary sm" data-user-edit="'+e(r.usuario_id)+'">Editar</button>'
+    ]));
+}
+async function renderUsers(token){
+    usersRows=[];
+    $("app").innerHTML=shell("usuarios",heading("Usuários","Gerencie os acessos ao UniConecta.",'<button class="btn" id="add-user" disabled>+ Adicionar usuário</button>')+
+        '<div class="card"><div class="rowline" style="padding:0;align-items:flex-start"><div class="spacer"><h2 style="margin:0 0 6px;font-size:19px">Minha conta</h2><p style="margin:0"><strong>'+e(perfil.nome||"Minha conta")+'</strong> <span class="tag status-on">Ativo</span></p><p class="muted" style="margin:7px 0 0">'+e(rolesDisplay[perfil.perfil]||perfil.perfil)+'</p></div></div></div>'+
+        '<div class="card"><h2 style="margin:0 0 14px;font-size:19px">Usuários autorizados</h2><div class="filters"><div class="filter"><label for="user-search">Pesquisar</label><input id="user-search" placeholder="Nome, e-mail, perfil ou situação"></div><button class="btn secondary" id="refresh-users">Atualizar</button></div><div id="users-result" class="loading">Carregando usuários…</div></div>');
+    $("refresh-users").onclick=()=>render();
+    $("user-search").oninput=renderUserList;
+    $("add-user").onclick=()=>openUserForm(null);
+    try {
+        const {data,error}=await db.rpc("uc_listar_usuarios");
+        if(token!==screenToken)return;
+        if(error)throw error;
+        usersRows=data||[];
+        $("add-user").disabled=false;
+        $("users-result").className="";renderUserList();
+    }catch(error){
+        if(token!==screenToken)return;
+        $("users-result").className="";
+        $("users-result").innerHTML='<div class="notice warn">A gestão de usuários ainda não está disponível. Verifique se as funções de gerenciamento foram criadas no Supabase e atualize esta página.</div>';
+    }
+}
+function showCreatedUser(data,email){
+    const root=$("modal-root");
+    const link=typeof data.link==="string"?data.link:"";
+    let validLink=false;
+    try{const u=new URL(link);validLink=u.protocol==="https:"&&u.origin===SUPABASE_URL&&u.pathname==="/auth/v1/verify"}catch{}
+    root.innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>Usuário cadastrado</h2><div class="notice">Cadastro concluído para <strong>'+e(email)+'</strong>.</div>'+
+        (link?(validLink?'<p>Envie este convite somente ao destinatário. Ele poderá definir a própria senha. O link é confidencial e pode ser utilizado para acessar a conta.</p><label for="invite-link">Link de convite</label><input id="invite-link" readonly value="'+e(link)+'"><div id="copy-status" role="status"></div><div class="actions"><button class="btn secondary" id="copy-invite">Copiar link</button><button class="btn" id="finish-user">Concluir</button></div>':'<div class="notice warn">Cadastro realizado, mas o link retornado não pôde ser validado. Solicite apoio para emitir outro convite.</div><div class="actions"><button class="btn" id="finish-user">Concluir</button></div>'):'<p>O convite foi solicitado por e-mail. Peça ao usuário que verifique a caixa de entrada e o spam.</p><div class="actions"><button class="btn" id="finish-user">Concluir</button></div>')+'</div></div>';
+    if(validLink)$("copy-invite").onclick=async()=>{try{await navigator.clipboard.writeText(link);$("copy-status").textContent="Link copiado."}catch{$("invite-link").focus();$("invite-link").select();$("copy-status").textContent="Copie o link selecionado manualmente."}};
+    $("finish-user").onclick=()=>{root.innerHTML="";render()};
+}
+function openUserForm(row){
+    if(!perfil||perfil.perfil!=="administrador"||row?.usuario_id===perfil.usuario_id)return;
+    $("modal-root").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>'+e(row?"Editar usuário":"Adicionar usuário")+'</h2>'+
+        (!row?'<div class="notice" style="margin-bottom:17px">Crie uma conta e gere um convite para o usuário escolher a própria senha. Se já houver uma conta, selecione Vincular conta existente.</div>':'')+
+        '<form id="user-form"><div class="form-grid"><div class="wide"><label for="user-name">Nome completo *</label><input id="user-name" maxlength="200" value="'+e(row?.nome||"")+'" required></div><div class="wide"><label for="user-email">E-mail institucional *</label><input type="email" id="user-email" maxlength="254" value="'+e(row?.email||"")+'" '+(row?'readonly':'')+' required></div>'+
+        '<div><label for="user-role">Perfil *</label><select id="user-role">'+Object.entries(rolesDisplay).map(([k,v])=>'<option value="'+k+'" '+((row?.perfil||"consulta")===k?"selected":"")+'>'+e(v)+'</option>').join("")+'</select></div>'+
+        (row?'<div><label for="user-active">Situação</label><select id="user-active"><option value="true" '+(row.ativo!==false?"selected":"")+'>Ativo</option><option value="false" '+(row.ativo===false?"selected":"")+'>Inativo</option></select></div>':'<div><label>Situação inicial</label><div class="tag status-on">Ativo</div></div><div class="wide"><label for="user-mode">Forma de cadastro</label><select id="user-mode"><option value="link">Gerar link de convite</option><option value="email">Enviar convite por e-mail (requer SMTP)</option><option value="existing">Vincular conta existente</option></select></div>')+'</div>'+
+        '<p class="muted" style="font-size:13px">Por enquanto, somente administradores têm acesso ao painel. Os demais perfis serão habilitados quando suas permissões forem configuradas.</p><div id="user-msg" role="status"></div><div class="actions"><div class="spacer"></div><button type="button" class="btn secondary" id="close-user">Cancelar</button><button type="submit" class="btn">'+(row?"Salvar usuário":"Cadastrar usuário")+'</button></div></form></div></div>';
+    $("close-user").onclick=()=>{$("modal-root").innerHTML=""};
+    $("user-form").onsubmit=async ev=>{
+        ev.preventDefault();
+        const form=ev.currentTarget, btn=form.querySelector('button[type="submit"]'), nome=$("user-name").value.trim(), email=$("user-email").value.trim(), role=$("user-role").value;
+        const modo=row?"existing":$("user-mode").value;
+        const msgEl=$("user-msg"), close=$("close-user");
+        if(!nome||!email){msgEl.innerHTML=appError("Preencha o nome e o e-mail.");return}
+        if(btn.disabled)return;
+        btn.disabled=true;close.disabled=true;
+        msgEl.innerHTML='<div class="loading">Salvando cadastro…</div>';
+        try{
+            if(modo==="existing"){
+                const {data,error}=await db.rpc("uc_salvar_usuario",{p_email:email,p_nome:nome,p_perfil:role,p_ativo:row?$("user-active").value==="true":true});
+                if(error||data!==true)throw error||new Error("Não foi possível salvar");
+                if($("user-form")===form){$("modal-root").innerHTML="";render()}
+                return;
+            }
+            const {data,error}=await db.functions.invoke("uc-criar-usuario",{body:{nome,email,perfil:role,modo}});
+            if(error){
+                let detail;
+                try{detail=(await error.context?.json())?.erro}catch{}
+                if(detail)throw new Error(detail);
+                throw new Error("Não foi possível confirmar o cadastro. Atualize a lista antes de tentar novamente.");
+            }
+            if(!data?.sucesso)throw new Error(data?.erro||"Não foi possível confirmar o cadastro. Atualize a lista.");
+            if($("user-form")===form)showCreatedUser(data,email);
+        }catch(error){
+            if($("user-form")!==form)return;
+            const msg=String(error?.message||"");
+            msgEl.innerHTML=appError(msg.includes("Usuário não cadastrado")?"Este e-mail ainda não possui conta. Escolha Gerar link de convite.":msg.includes("próprio acesso")?"Não é possível alterar seu próprio acesso.":msg||"Não foi possível salvar o usuário.");
+            btn.disabled=false;close.disabled=false;
+        }
+    };
+}
+async function render(){let token=++screenToken;const rawRoute=location.hash.slice(1)||"inicio";const route=recoveryActive?"redefinir":(rawRoute==="administracao"?"usuarios":rawRoute);current=route;const isAdmin=adminLinks.some(x=>x[0]===route);$("modal-root").innerHTML="";$("footer").classList.toggle("hide",isAdmin&&!!perfil);if(isAdmin&&(!perfil||perfil.perfil!=="administrador")){nav("login");return}header(route);if(route==="inicio")$("app").innerHTML=home();else if(route==="login"){$("app").innerHTML=login();$("login-form").onsubmit=signIn;if(recoveryMessage){$("login-msg").innerHTML='<div class="notice">'+e(recoveryMessage)+'</div>';recoveryMessage=""}}
 else if(route==="recuperar"){$("app").innerHTML=recoveryRequest();$("recovery-request").onsubmit=requestRecovery}
 else if(route==="redefinir"){$("app").innerHTML=resetView();if($("reset-form"))$("reset-form").onsubmit=updatePassword;if($("cancel-reset"))$("cancel-reset").onclick=cancelReset;if($("new-recovery"))$("new-recovery").onclick=leaveRecovery}
-else if(publicConfig[route])await renderPublic(route,token);else if(route==="painel"||route==="relatorios")await dashboard(token,route==="relatorios");else if(route==="administracao")$("app").innerHTML=administration();else if(isAdmin)await renderTable(route,token);else nav("inicio")}
-document.addEventListener("click",ev=>{let go=ev.target.closest("[data-go]");if(go){nav(go.dataset.go);return}let st=ev.target.closest("[data-stage]");if(st){stageTab=st.dataset.stage;render();return}let edit=ev.target.closest("[data-edit]");if(edit&&adminSchema){let r=adminRows.find(x=>x.id===edit.dataset.edit);if(r)openForm(adminSchema,r)}});document.addEventListener("keydown",ev=>{if(ev.key==="Escape")$("modal-root").innerHTML="";if(ev.key==="Enter"&&ev.target.matches("[data-go][role=button]"))nav(ev.target.dataset.go)});window.addEventListener("hashchange",render);
+else if(publicConfig[route])await renderPublic(route,token);else if(route==="painel"||route==="relatorios")await dashboard(token,route==="relatorios");else if(route==="usuarios")await renderUsers(token);else if(isAdmin)await renderTable(route,token);else nav("inicio")}
+document.addEventListener("click",ev=>{let go=ev.target.closest("[data-go]");if(go){nav(go.dataset.go);return}let st=ev.target.closest("[data-stage]");if(st){stageTab=st.dataset.stage;render();return}let uedit=ev.target.closest("[data-user-edit]");if(uedit){let u=usersRows.find(x=>x.usuario_id===uedit.dataset.userEdit);if(u)openUserForm(u);return}let edit=ev.target.closest("[data-edit]");if(edit&&adminSchema){let r=adminRows.find(x=>x.id===edit.dataset.edit);if(r)openForm(adminSchema,r)}});document.addEventListener("keydown",ev=>{if(ev.key==="Escape")$("modal-root").innerHTML="";if(ev.key==="Enter"&&ev.target.matches("[data-go][role=button]"))nav(ev.target.dataset.go)});window.addEventListener("hashchange",render);
 if(db){
     db.auth.onAuthStateChange((event,session)=>{
-        if(event==="PASSWORD_RECOVERY" && session){
+        if(event==="PASSWORD_RECOVERY" && session && !inviteActive){
             recoveryActive=true;recoveryAuthorized=true;perfil=null;
             history.replaceState(null,"",location.pathname+"#redefinir");
             setTimeout(()=>render(),0);
@@ -150,7 +248,16 @@ if(db){
 (async()=>{
     if(ready()){
         try{
-            if(recoveryActive){await db.auth.getSession()}
+            if(inviteActive){
+                const {data,error}=await db.auth.getSession();
+                if(!error && inviteToken && data?.session?.access_token===inviteToken){
+                    const check=await db.auth.getUser(inviteToken);
+                    if(!check.error&&check.data?.user){
+                        inviteUserId=check.data.user.id;recoveryAuthorized=true;
+                    }
+                }
+                history.replaceState(null,"",location.pathname+"#redefinir");
+            }else if(recoveryActive){await db.auth.getSession()}
             else{
                 perfil=await getProfile();
                 if(recoveryActive)perfil=null;
