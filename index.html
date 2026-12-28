@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#102c49">
 <title>UniConecta | Grupo Gavinho</title>
 <style>
@@ -26,12 +27,18 @@ const SUPABASE_PUBLIC_KEY = "sb_publishable_gKxjPpx40p7VdVSKm2J2jA_QQiMeNgr";
 let db=null, perfil=null, current="#inicio", publicCache={}, screenToken=0, adminRows=[], adminSchema=null, adminSearch="", ticketMode="tabela";
 const RECOVERY_REDIRECT = "https://semipresencial-gg.github.io/UniConecta/?recuperar=1";
 const initialAuthHash = new URLSearchParams(location.hash.slice(1));
-const inviteToken = initialAuthHash.get("type")==="invite" ? initialAuthHash.get("access_token") : null;
+const callbackType = initialAuthHash.get("type");
+let callbackAccess = ["invite","recovery"].includes(callbackType) ? initialAuthHash.get("access_token") : null;
+let pendingRecoveryHash = callbackType==="recovery" ? initialAuthHash.get("token_hash") : null;
+let passwordUserId = null;
+let validatingRecovery = false;
+let recoveryEmail = "";
 let inviteActive = new URLSearchParams(location.search).get("convite")==="1" || initialAuthHash.get("type")==="invite";
 let recoveryActive = inviteActive || new URLSearchParams(location.search).get("recuperar")==="1" || initialAuthHash.get("type")==="recovery";
-let inviteUserId = null;
+
 let recoveryAuthorized = false;
 let recoveryMessage = "";
+if(pendingRecoveryHash){history.replaceState(null,"",location.pathname+"?recuperar=1#redefinir")}
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const e=esc;
@@ -54,33 +61,87 @@ function shell(route,html){return '<div class="shell"><aside class="sidebar" id=
 function header(route){const a=route.startsWith("admin/")||route==="painel"||adminLinks.some(x=>x[0]===route);$("header").innerHTML='<button class="hamburger" type="button" aria-label="Abrir menu" id="menu">☰</button><div class="logo" data-go="inicio" role="button" tabindex="0">Uni<span>Conecta</span></div><div class="brand-divider">Grupo Gavinho</div>'+(a?'<div class="spacer"></div>': '<nav id="public-nav">'+publicLinks.map(([r,t])=>'<button class="navlink '+(r===route?'active':'')+'" data-go="'+r+'">'+e(t)+'</button>').join("")+'</nav>')+(perfil?'<div class="user"><button class="btn light sm" data-go="painel">'+e(perfil.nome||"Minha conta")+'</button> <button class="btn light sm" id="logout">Sair</button></div>':'<button class="btn user" data-go="login">Entrar</button>');$("menu").onclick=()=>{($("sidebar")||$("public-nav"))?.classList.toggle("open")};if($("logout"))$("logout").onclick=logout}
 function home(){return '<section class="home"><div class="intro"><h1>Portal do Semipresencial</h1><p>Rio de Janeiro e São Paulo</p><div class="accent"></div></div><div class="homegrid"><article class="access"><div class="access-top"><div class="symbol">◎</div><div><h2>Acesso público</h2><p>Informações acadêmicas e orientações</p></div></div><div class="access-body"><ul><li>Cursos e polos</li><li>Grade de horários</li><li>Calendário público</li><li>Orientações de estágio</li><li>Comunicados</li></ul><button class="btn" data-go="cursos">Acessar informações</button></div></article><article class="access admin"><div class="access-top"><div class="symbol">▣</div><div><h2>Área administrativa</h2><p>Exclusivo para colaboradores autorizados</p></div></div><div class="access-body"><ul><li>Base de alunos</li><li>Calendário gerencial</li><li>Gestão de estágios</li><li>Central de tickets</li><li>Relatórios e usuários</li></ul><button class="btn" data-go="'+(perfil?"painel":"login")+'">'+(perfil?"Acessar painel":"Entrar")+'</button></div></article></div></section>'}
 function login(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Gestão do<br>Semipresencial<br><span style="color:#39d4df">RJ e SP</span></h1><p>Gestão acadêmica e operacional em um único ambiente.</p></div><div class="login-form"><form id="login-form" class="login-card"><h1>Acesso administrativo</h1><p class="muted">Entre com a conta institucional autorizada.</p>'+(!ready()?configNote():'')+'<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Entrar</button><div id="login-msg"></div><button type="button" class="btn secondary" data-go="recuperar">Esqueceu sua senha?</button><button type="button" class="btn secondary" data-go="inicio">Voltar à página inicial</button></form></div></section>'}
-function recoveryRequest(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de acesso</h1><p>Utilize seu e-mail cadastrado para receber um link de redefinição de senha.</p></div><div class="login-form"><form id="recovery-request" class="login-card"><h1>Esqueceu sua senha?</h1><p class="muted">Informe o e-mail utilizado para acessar o portal.</p>'+(!ready()?configNote():'')+'<label for="recover-email">E-mail cadastrado</label><input id="recover-email" type="email" autocomplete="email" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Enviar link de recuperação</button><div id="recovery-msg" role="status"></div><button type="button" class="btn secondary" data-go="login">Voltar ao login</button></form></div></section>'}
+function recoveryRequest(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de acesso</h1><p>Utilize seu e-mail cadastrado para receber um código de recuperação.</p></div><div class="login-form"><form id="recovery-request" class="login-card"><h1>Esqueceu sua senha?</h1><p class="muted">Informe o e-mail utilizado para acessar o portal.</p>'+(!ready()?configNote():'')+'<label for="recover-email">E-mail cadastrado</label><input id="recover-email" type="email" autocomplete="email" value="'+e(recoveryEmail)+'" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Enviar e-mail de recuperação</button><div id="recovery-msg" role="status"></div><button type="button" class="btn secondary" data-go="codigo-recuperacao">Já recebi o código</button><button type="button" class="btn secondary" data-go="login">Voltar ao login</button></form></div></section>'}
 async function requestRecovery(ev){
     ev.preventDefault();
     if(!db)return;
     let btn=ev.currentTarget.querySelector('button[type="submit"]'), msg=$("recovery-msg");
     btn.disabled=true; msg.innerHTML='<div class="loading">Enviando solicitação…</div>';
     try{
-        const {error}=await db.auth.resetPasswordForEmail($("recover-email").value.trim(),{redirectTo:RECOVERY_REDIRECT});
+        recoveryEmail=$("recover-email").value.trim();
+        const {error}=await db.auth.resetPasswordForEmail(recoveryEmail,{redirectTo:RECOVERY_REDIRECT});
         if(error){msg.innerHTML=appError("Não foi possível enviar a solicitação agora. Aguarde alguns minutos e tente novamente.");return}
-        msg.innerHTML='<div class="notice">Se houver uma conta cadastrada com esse e-mail, você receberá um link para redefinir a senha. Consulte também a caixa de spam.</div>';
+        msg.innerHTML='<div class="notice">Se houver uma conta cadastrada com esse e-mail, você receberá instruções para redefinir a senha. Consulte também a caixa de spam e clique em Já recebi o código.</div>';
     }catch{msg.innerHTML=errorNote()}finally{btn.disabled=false}
 }
+function recoveryCodeView(){
+    return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de senha</h1><p>O código recebido por e-mail confirma que você possui acesso à conta.</p></div><div class="login-form"><form id="recovery-code-form" class="login-card"><h1>Validar código</h1><p class="muted">Informe o e-mail cadastrado e o código mais recente recebido. Se estiver conectado a outra conta, a validação substituirá a sessão atual.</p>'+(!ready()?configNote():'')+'<label for="code-email">E-mail cadastrado</label><input type="email" id="code-email" autocomplete="email" value="'+e(recoveryEmail)+'" required><label for="recovery-code">Código de recuperação</label><input id="recovery-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required><button type="submit" class="btn" '+(!ready()?'disabled':'')+'>Validar código e continuar</button><div id="code-msg" role="status"></div><button type="button" class="btn secondary" id="code-again">Solicitar novo e-mail</button><button type="button" class="btn secondary" id="code-back">Voltar ao login</button></form></div></section>';
+}
+async function verifyRecoveryCode(ev){
+    ev.preventDefault();
+    if(!db||validatingRecovery)return;
+    const form=ev.currentTarget,btn=form.querySelector('button[type="submit"]'),msg=$("code-msg");
+    const email=$("code-email").value.trim(),token=$("recovery-code").value.trim();
+    if(!email||!/^[0-9]{6,10}$/.test(token)){msg.innerHTML=appError("Informe o e-mail e o código numérico recebido.");return}
+    recoveryEmail=email;validatingRecovery=true;btn.disabled=true;
+    $("code-again").disabled=true;$("code-back").disabled=true;
+    msg.innerHTML='<div class="loading">Validando código…</div>';
+    try {
+        const {data,error}=await db.auth.verifyOtp({email,token,type:"recovery"});
+        if(error||!data?.session||!data?.user){msg.innerHTML=appError("Código inválido ou expirado. Use o código do e-mail mais recente ou solicite um novo.");return}
+        const check=await db.auth.getUser(data.session.access_token);
+        const active=await db.auth.getSession();
+        if(check.error||check.data?.user?.id!==data.user.id||active.data?.session?.user?.id!==data.user.id){msg.innerHTML=appError("Não foi possível validar a sessão. Solicite outro código.");return}
+        perfil=null;inviteActive=false;recoveryActive=true;recoveryAuthorized=true;passwordUserId=data.user.id;pendingRecoveryHash=null;recoveryEmail="";
+        history.replaceState(null,"",location.pathname+"#redefinir");
+        render();
+    }catch{msg.innerHTML=errorNote()}
+    finally{validatingRecovery=false;btn.disabled=false;if($("code-again"))$("code-again").disabled=false;if($("code-back"))$("code-back").disabled=false}
+}
+function openRecoveryCode(){
+    if(validatingRecovery)return;
+    pendingRecoveryHash=null;passwordUserId=null;recoveryAuthorized=false;recoveryActive=false;inviteActive=false;perfil=null;
+    history.replaceState(null,"",location.pathname+"#codigo-recuperacao");
+    render();
+}
 function resetView(){
+    if(pendingRecoveryHash && !inviteActive && !recoveryAuthorized){
+        return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de senha</h1></div><div class="login-form"><div class="login-card"><h1>Confirmar recuperação</h1><p>Para sua segurança, confirme a solicitação antes de escolher a nova senha.</p><button class="btn" type="button" id="verify-recovery" '+(!ready()||validatingRecovery?'disabled':'')+'>Validar link e continuar</button><div id="verify-msg" role="status"></div><button class="btn secondary" type="button" id="new-recovery">Solicitar novo link</button></div></div></section>';
+    }
     if(inviteActive){
         if(!recoveryAuthorized)return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Bem-vindo ao UniConecta</h1></div><div class="login-form"><div class="login-card"><h1>Ativar sua conta</h1><div class="notice warn">Convite inválido, expirado ou já utilizado. Solicite auxílio ao administrador.</div><button class="btn" type="button" id="cancel-reset">Voltar ao login</button></div></div></section>';
         return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Bem-vindo ao UniConecta</h1><p>Conclua a ativação da sua conta institucional.</p></div><div class="login-form"><form id="reset-form" class="login-card"><h1>Crie sua senha</h1><p class="muted">Defina uma senha forte com pelo menos 8 caracteres.</p><label for="new-password">Nova senha</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" required><label for="confirm-password">Confirmar senha</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required><button class="btn" type="submit">Ativar minha conta</button><div id="reset-msg" role="status"></div><button type="button" class="btn secondary" id="cancel-reset">Cancelar e voltar ao login</button></form></div></section>';
     }
-    if(!recoveryAuthorized)return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de senha</h1></div><div class="login-form"><div class="login-card"><h1>Redefinir senha</h1><div class="notice warn">Não foi possível validar este link. Caso esteja expirado, solicite um novo link de recuperação.</div><button class="btn" type="button" id="new-recovery">Solicitar novo link</button></div></div></section>';
+    if(!recoveryAuthorized)return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de senha</h1></div><div class="login-form"><div class="login-card"><h1>Redefinir senha</h1><div class="notice warn">Não foi possível validar este link. Use o código recebido no e-mail mais recente ou solicite uma nova mensagem.</div><button class="btn" type="button" id="code-from-link">Usar código do e-mail</button><button class="btn secondary" type="button" id="new-recovery">Solicitar novo e-mail</button></div></div></section>';
     return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Defina sua nova senha</h1></div><div class="login-form"><form id="reset-form" class="login-card"><h1>Redefinir senha</h1><p class="muted">Escolha uma senha forte com pelo menos 8 caracteres.</p><label for="new-password">Nova senha</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" required><label for="confirm-password">Confirmar nova senha</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required><button class="btn" type="submit">Salvar nova senha</button><div id="reset-msg" role="status"></div><button type="button" class="btn secondary" id="cancel-reset">Cancelar e voltar ao login</button></form></div></section>'
 }
+async function verifyRecoveryLink(){
+    if(!db||!pendingRecoveryHash||validatingRecovery||inviteActive)return;
+    const btn=$("verify-recovery"),msg=$("verify-msg");
+    validatingRecovery=true;btn.disabled=true;$("new-recovery").disabled=true;
+    msg.innerHTML='<div class="loading">Validando o link…</div>';
+    try{
+        const {data,error}=await db.auth.verifyOtp({token_hash:pendingRecoveryHash,type:"recovery"});
+        if(error||!data?.session||!data?.user){pendingRecoveryHash=null;recoveryAuthorized=false;render();return}
+        const check=await db.auth.getUser(data.session.access_token);
+        const currentSession=await db.auth.getSession();
+        if(check.error||!check.data?.user||check.data.user.id!==data.user.id||currentSession.data?.session?.user?.id!==data.user.id){
+            pendingRecoveryHash=null;recoveryAuthorized=false;render();return;
+        }
+        passwordUserId=data.user.id;pendingRecoveryHash=null;recoveryAuthorized=true;perfil=null;
+        history.replaceState(null,"",location.pathname+"#redefinir");
+        render();
+    }catch{msg.innerHTML=errorNote();btn.disabled=false;$("new-recovery").disabled=false}
+    finally{validatingRecovery=false}
+}
 function leaveRecovery(){
-    recoveryActive=false;recoveryAuthorized=false;perfil=null;
+    if(validatingRecovery)return;
+    recoveryActive=false;recoveryAuthorized=false;pendingRecoveryHash=null;passwordUserId=null;perfil=null;
     history.replaceState(null,"",location.pathname+"#recuperar");
     render();
 }
 async function cancelReset(){
-    recoveryAuthorized=false;recoveryActive=false;inviteActive=false;inviteUserId=null;perfil=null;
+    recoveryAuthorized=false;recoveryActive=false;inviteActive=false;pendingRecoveryHash=null;passwordUserId=null;perfil=null;
     if(db)await db.auth.signOut({scope:"local"});
     history.replaceState(null,"",location.pathname+"#login");render();
 }
@@ -92,14 +153,12 @@ async function updatePassword(ev){
     if(pw.length<8){msg.innerHTML=appError("A senha deve ter pelo menos 8 caracteres.");return}
     const button=ev.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
     try{
-        if(inviteActive){
-            const {data,error}=await db.auth.getUser();
-            if(error||!data?.user||data.user.id!==inviteUserId){msg.innerHTML=appError("Sessão do convite inválida. Solicite auxílio ao administrador.");button.disabled=false;return}
-        }
+        const check=await db.auth.getUser();
+        if(check.error||!check.data?.user||!passwordUserId||check.data.user.id!==passwordUserId){msg.innerHTML=appError("Não foi possível validar a sessão do link. Solicite um novo link.");button.disabled=false;return}
         const {error}=await db.auth.updateUser({password:pw});
         if(error){msg.innerHTML=appError("Não foi possível atualizar a senha. Confira os requisitos ou solicite um novo link.");button.disabled=false;return}
         const wasInvite=inviteActive;
-        recoveryAuthorized=false;recoveryActive=false;inviteActive=false;inviteUserId=null;perfil=null;
+        recoveryAuthorized=false;recoveryActive=false;inviteActive=false;pendingRecoveryHash=null;passwordUserId=null;perfil=null;
         await db.auth.signOut({scope:"local"});
         recoveryMessage=wasInvite?"Senha definida com sucesso. Entre utilizando o seu e-mail e a nova senha.":"Senha atualizada com sucesso. Entre utilizando a nova senha.";
         history.replaceState(null,"",location.pathname+"#login");
@@ -287,38 +346,33 @@ function openUserForm(row){
 }
 async function render(){let token=++screenToken;const rawRoute=location.hash.slice(1)||"inicio";const route=recoveryActive?"redefinir":(rawRoute==="administracao"?"usuarios":rawRoute);current=route;const isAdmin=adminLinks.some(x=>x[0]===route);$("modal-root").dataset.busy="";$("modal-root").innerHTML="";$("footer").classList.toggle("hide",isAdmin&&!!perfil);if(isAdmin&&(!perfil||perfil.perfil!=="administrador")){nav("login");return}header(route);if(route==="inicio")$("app").innerHTML=home();else if(route==="login"){$("app").innerHTML=login();$("login-form").onsubmit=signIn;if(recoveryMessage){$("login-msg").innerHTML='<div class="notice">'+e(recoveryMessage)+'</div>';recoveryMessage=""}}
 else if(route==="recuperar"){$("app").innerHTML=recoveryRequest();$("recovery-request").onsubmit=requestRecovery}
-else if(route==="redefinir"){$("app").innerHTML=resetView();if($("reset-form"))$("reset-form").onsubmit=updatePassword;if($("cancel-reset"))$("cancel-reset").onclick=cancelReset;if($("new-recovery"))$("new-recovery").onclick=leaveRecovery}
+else if(route==="codigo-recuperacao"){$("app").innerHTML=recoveryCodeView();$("recovery-code-form").onsubmit=verifyRecoveryCode;$("code-again").onclick=()=>nav("recuperar");$("code-back").onclick=()=>nav("login")}
+else if(route==="redefinir"){$("app").innerHTML=resetView();if($("reset-form"))$("reset-form").onsubmit=updatePassword;if($("cancel-reset"))$("cancel-reset").onclick=cancelReset;if($("new-recovery"))$("new-recovery").onclick=leaveRecovery;if($("verify-recovery"))$("verify-recovery").onclick=verifyRecoveryLink;if($("code-from-link"))$("code-from-link").onclick=openRecoveryCode}
 else if(publicConfig[route])await renderPublic(route,token);else if(route==="painel"||route==="relatorios")await dashboard(token,route==="relatorios");else if(route==="usuarios")await renderUsers(token);else if(isAdmin)await renderTable(route,token);else nav("inicio")}
 document.addEventListener("click",ev=>{let go=ev.target.closest("[data-go]");if(go){nav(go.dataset.go);return}let st=ev.target.closest("[data-stage]");if(st){stageTab=st.dataset.stage;render();return}let manage=ev.target.closest("[data-user-manage]");if(manage){const u=usersRows.find(x=>x.usuario_id===manage.dataset.userManage);if(u)openUserActions(u);return}let uedit=ev.target.closest("[data-user-edit]");if(uedit){let u=usersRows.find(x=>x.usuario_id===uedit.dataset.userEdit);if(u)openUserForm(u);return}let edit=ev.target.closest("[data-edit]");if(edit&&adminSchema){let r=adminRows.find(x=>x.id===edit.dataset.edit);if(r)openForm(adminSchema,r)}});document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&$("modal-root").dataset.busy!=="1")$("modal-root").innerHTML="";if(ev.key==="Enter"&&ev.target.matches("[data-go][role=button]"))nav(ev.target.dataset.go)});window.addEventListener("hashchange",render);
 if(db){
     db.auth.onAuthStateChange((event,session)=>{
-        if(event==="PASSWORD_RECOVERY" && session && !inviteActive){
-            recoveryActive=true;recoveryAuthorized=true;perfil=null;
-            history.replaceState(null,"",location.pathname+"#redefinir");
-            setTimeout(()=>render(),0);
-        }
-        if(event==="SIGNED_OUT"){perfil=null;adminRows=[];publicCache={};}
+        if(event==="SIGNED_OUT"){perfil=null;adminRows=[];publicCache={};recoveryAuthorized=false;passwordUserId=null;}
     });
 }
 (async()=>{
     if(ready()){
         try{
-            if(inviteActive){
-                const {data,error}=await db.auth.getSession();
-                if(!error && inviteToken && data?.session?.access_token===inviteToken){
-                    const check=await db.auth.getUser(inviteToken);
-                    if(!check.error&&check.data?.user){
-                        inviteUserId=check.data.user.id;recoveryAuthorized=true;
+            if(recoveryActive){
+                if(!pendingRecoveryHash && callbackAccess){
+                    const {data,error}=await db.auth.getSession();
+                    if(!error&&data?.session?.access_token===callbackAccess){
+                        const check=await db.auth.getUser(callbackAccess);
+                        if(!check.error&&check.data?.user){passwordUserId=check.data.user.id;recoveryAuthorized=true}
                     }
+                    callbackAccess=null;
+                    history.replaceState(null,"",location.pathname+"#redefinir");
                 }
-                history.replaceState(null,"",location.pathname+"#redefinir");
-            }else if(recoveryActive){await db.auth.getSession()}
-            else{
+            }else{
                 perfil=await getProfile();
-                if(recoveryActive)perfil=null;
-                else if(perfil&&perfil.perfil!=="administrador"){perfil=null;await db.auth.signOut({scope:"local"})}
+                if(perfil&&perfil.perfil!=="administrador"){perfil=null;await db.auth.signOut({scope:"local"})}
             }
-        }catch{perfil=null}
+        }catch{perfil=null;recoveryAuthorized=false;passwordUserId=null}
     }
     render()
 })();
