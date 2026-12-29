@@ -385,8 +385,58 @@ function preceptorCell(f,r){
 function wirePreceptorCells(){
     document.querySelectorAll("[data-preceptor-id]").forEach(el=>el.onchange=async()=>{if(!canOperate())return;const r=adminRows.find(x=>x.id===el.dataset.preceptorId),key=el.dataset.preceptorKey;if(!r||!preceptorCheckKeys.has(key))return;const prev=r[key],v=el.value===""?null:el.tagName==="SELECT"?el.value==="true":el.value;el.disabled=true;const token=screenToken;try{const {data,error}=await db.from("uc_preceptores").update({[key]:v}).eq("id",r.id).select("id");if(error||!data?.length)throw Error();if(token===screenToken)r[key]=v}catch{if(token===screenToken){el.value=prev==null?"":String(prev);alert("Não foi possível salvar a alteração.")}}finally{el.disabled=false}});
 }
+let labPage=0,labBusy=false;
+function labToolbar(){
+    return '<section class="card"><div class="student-toolbar"><div><h2>Publicação dos laboratórios vinculados</h2><p class="muted">Os registros ativos aparecem na consulta pública. As ações em massa incluem todos os vínculos, mesmo com pesquisa aplicada.</p></div><div class="student-actions"><button class="btn" id="lab-activate-all" disabled>Ativar tudo</button><button class="btn danger" id="lab-inactivate-all" disabled>Inativar tudo</button></div></div><div class="student-actions" id="lab-status" role="status">Carregando registros…</div><div id="lab-operation-msg" role="status"></div></section>';
+}
+function updateLabToolbar(){
+    if(!$("lab-status"))return;
+    const total=adminRows.length,active=adminRows.filter(r=>r.publicado===true).length,inactive=total-active;
+    $("lab-status").innerHTML='<span class="tag">'+e(total)+' vínculos</span><span class="tag status-on">'+e(active)+' ativos</span><span class="tag status-off">'+e(inactive)+' inativos</span>';
+    $("lab-activate-all").disabled=labBusy||inactive===0;$("lab-inactivate-all").disabled=labBusy||active===0;if($("admin-import"))$("admin-import").disabled=labBusy;if($("new-row"))$("new-row").disabled=labBusy;if($("admin-export"))$("admin-export").disabled=labBusy;
+}
+function displayLabRows(rows){
+    const cols=adminSchema.fields,size=100,pages=Math.max(1,Math.ceil(rows.length/size));labPage=Math.min(labPage,pages-1);
+    $("admin-result").innerHTML=(rows.length?'<div class="table-wrap"><table class="expanded-admin-table"><thead><tr>'+cols.map(f=>'<th>'+e(f.label)+'</th>').join("")+'<th>Ações</th></tr></thead><tbody>'+rows.slice(labPage*size,(labPage+1)*size).map(r=>'<tr>'+cols.map(f=>'<td>'+(f.key==="publicado"?'<span class="tag '+(r.publicado?'status-on':'status-off')+'">'+(r.publicado?'Ativo':'Inativo')+'</span>':fieldValue(f,r[f.key]))+'</td>').join("")+'<td><div class="student-actions"><button class="btn secondary sm" data-edit="'+e(r.id)+'" '+(labBusy?"disabled":"")+'>Editar</button><button class="btn '+(r.publicado?'danger':'secondary')+' sm" data-lab-toggle="'+e(r.id)+'" '+(labBusy?'disabled':'')+'>'+ (r.publicado?'Inativar':'Ativar')+'</button></div></td></tr>').join("")+'</tbody></table></div>':'<div class="empty">Nenhum vínculo encontrado.</div>')+'<div class="student-pagination"><span>'+rows.length+' de '+adminRows.length+' vínculos</span><button class="btn secondary sm" id="lab-prev" '+(labPage===0?'disabled':'')+'>Anterior</button><span>Página '+(labPage+1)+' de '+pages+'</span><button class="btn secondary sm" id="lab-next" '+(labPage>=pages-1?'disabled':'')+'>Próxima</button></div>';
+    $("lab-prev").onclick=()=>{if(labPage>0){labPage--;displayAdminRows()}};
+    $("lab-next").onclick=()=>{if(labPage<pages-1){labPage++;displayAdminRows()}};
+    document.querySelectorAll("[data-lab-toggle]").forEach(b=>b.onclick=()=>{const row=adminRows.find(r=>r.id===b.dataset.labToggle);if(row)changeLabPublication(!row.publicado,row.id)});
+    updateLabToolbar();
+}
+async function changeLabPublication(value,id=null){
+    if(!canOperate()||current!=="polos-admin"||adminSchema?.table!=="uc_polos_laboratorios"||labBusy||typeof value!=="boolean")return;
+    const changed=id?adminRows.filter(r=>r.id===id&&r.publicado!==value):adminRows.filter(r=>r.publicado!==value);
+    if(!changed.length)return;
+    if(!id&&!confirm((value?"Ativar":"Inativar")+" TODOS os vínculos de laboratórios? "+changed.length+" registros atualmente precisam mudar. A ação afeta todos os polos, cursos e estados, independentemente dos filtros. "+(value?"Todos ficarão disponíveis na consulta pública.":"Todos deixarão de aparecer na consulta pública.")))return;
+    const token=screenToken,table=adminSchema,msg=$("lab-operation-msg");labBusy=true;displayAdminRows();msg.innerHTML='<div class="loading">Atualizando publicação…</div>';
+    let outcome=null,failed=false,loaded=false;
+    try{
+        // Não limita a atualização à página ou ao resultado da pesquisa e não
+        // solicita o retorno de milhares de linhas. RLS e auditoria continuam vigentes.
+        let query=db.from("uc_polos_laboratorios").update({publicado:value},{count:"exact"}).eq("publicado",!value);
+        if(id)query=query.eq("id",id);
+        const {error,count}=await query;if(error)throw error;outcome=count;
+    }catch{failed=true}
+    try{
+        if(token===screenToken&&canOperate()){
+            const rows=await fetchRows(table.table,"id,"+table.fields.map(f=>f.key).join(","),{order:"id"});
+            if(token===screenToken&&canOperate()){adminRows=rows;loaded=true}
+        }
+    }catch{}
+    finally{
+        labBusy=false;
+        if(token===screenToken&&canOperate()&&$("lab-operation-msg")===msg){
+            displayAdminRows();
+            const remaining=id?adminRows.some(r=>r.id===id&&r.publicado!==value):adminRows.some(r=>r.publicado!==value);
+            msg.innerHTML=failed?appError("Não foi possível confirmar a alteração. "+(loaded?"A lista foi atualizada; confira os estados.":"Atualize a página para conferir.")):!loaded?'<div class="notice">Solicitação concluída. Atualize a página para conferir os estados.</div>':remaining?'<div class="notice">Atualização concluída, mas ainda há registros com outro estado. Confira a lista antes de repetir.</div>':'<div class="notice">'+(outcome===null||outcome===undefined?"Publicação atualizada.":e(outcome)+" vínculo(s) "+(value?"ativado(s).":"inativado(s)."))+'</div>';
+            if(!loaded){$("lab-activate-all").disabled=true;$("lab-inactivate-all").disabled=true;document.querySelectorAll("[data-lab-toggle]").forEach(b=>b.disabled=true)}
+        }else if(canOperate()&&current==="polos-admin"&&adminSchema?.table==="uc_polos_laboratorios"&&$("lab-status"))render();
+    }
+}
+
 function displayAdminRows(){
     if(!$("admin-result")||!adminSchema)return;const rows=filterAdminRows();
+    if(adminSchema.table==="uc_polos_laboratorios"){displayLabRows(rows);return}
     if(adminSchema.table==="uc_tickets"&&ticketMode==="kanban"){
         const states=[...new Set([...ticketStates,...rows.map(r=>r.status).filter(Boolean)])];
         $("admin-result").innerHTML='<div class="kanban">'+states.map(s=>'<section class="lane"><h3>'+e(s)+' ('+rows.filter(r=>(r.status||"Aberto")===s).length+')</h3>'+rows.filter(r=>(r.status||"Aberto")===s).map(r=>'<article class="item" data-edit="'+e(r.id)+'"><small>'+e(r.numero_ticket||"Sem número")+' • '+e(r.categoria||"Sem categoria")+'</small><h3>'+e(r.titulo)+'</h3><p>'+e(r.responsavel||"Sem responsável")+'</p><span class="tag">'+e(dateFmt(r.data_abertura))+'</span></article>').join("")+'</section>').join("")+'</div>';
@@ -400,10 +450,10 @@ function displayAdminRows(){
 async function renderTable(route,token){
     if(!canOperate())return;adminSchema=route==="estagios-admin"?F[stageTab]:route==="horarios-admin"?F[gradeAdminTab]:route==="polos-admin"?F[poloAdminTab]:route==="tickets"?F[ticketAdminTab]:F[route];if(!adminSchema)return;adminRows=[];adminSearch="";adminCategoryFilter="";const s=adminSchema;
     const tabs=route==="estagios-admin"?stageTabs():["horarios-admin","polos-admin"].includes(route)?catalogAdminTabs(route):route==="tickets"?ticketAdminTabs():"";
-    const isTicket=s.table==="uc_tickets",isLab=s.table==="uc_polos_laboratorios";
-    $("app").innerHTML=shell(route,heading(route==="estagios-admin"?"Gestão de estágios":route==="horarios-admin"?"Grade de horários":route==="polos-admin"?"Polos":route==="tickets"?"Central de tickets":s.title,s.desc||s.title,'<div class="student-actions"><button class="btn secondary" id="admin-export" disabled>Exportar Excel</button>'+(isLab?'<button class="btn secondary" id="admin-import" disabled>Importar planilha</button><input type="file" id="admin-file" accept=".xlsx,.csv" hidden>':'')+'<button class="btn" id="new-row">+ Novo registro</button></div>')+tabs+'<div class="card"><div class="filters"><div class="filter"><label for="admin-search">Pesquisar registros</label><input id="admin-search" placeholder="Nome, curso, polo ou informação"></div>'+(isTicket?'<div class="filter"><label for="admin-category">Categoria</label><select id="admin-category"><option value="">Todas as categorias</option></select></div><button class="btn secondary" id="ticket-table">Tabela</button><button class="btn secondary" id="ticket-kanban">Kanban</button>':"")+'</div><div id="admin-import-msg" role="status"></div><div id="admin-result" class="loading">Carregando…</div></div>');
-    $("new-row").onclick=()=>openForm(s,null);$("admin-search").oninput=ev=>{adminSearch=ev.target.value;displayAdminRows()};$("admin-export").onclick=exportAdmin;
-    if(isLab){$("admin-import").onclick=()=>$("admin-file").click();$("admin-file").onchange=importLaboratories}
+    const isTicket=s.table==="uc_tickets",isLab=s.table==="uc_polos_laboratorios";if(isLab)labPage=0;
+    $("app").innerHTML=shell(route,heading(route==="estagios-admin"?"Gestão de estágios":route==="horarios-admin"?"Grade de horários":route==="polos-admin"?"Polos":route==="tickets"?"Central de tickets":s.title,s.desc||s.title,'<div class="student-actions"><button class="btn secondary" id="admin-export" disabled>Exportar Excel</button>'+(isLab?'<button class="btn secondary" id="admin-import" disabled>Importar planilha</button><input type="file" id="admin-file" accept=".xlsx,.csv" hidden>':'')+'<button class="btn" id="new-row">+ Novo registro</button></div>')+tabs+(isLab?labToolbar():'')+'<div class="card"><div class="filters"><div class="filter"><label for="admin-search">Pesquisar registros</label><input id="admin-search" placeholder="Nome, curso, polo ou informação"></div>'+(isTicket?'<div class="filter"><label for="admin-category">Categoria</label><select id="admin-category"><option value="">Todas as categorias</option></select></div><button class="btn secondary" id="ticket-table">Tabela</button><button class="btn secondary" id="ticket-kanban">Kanban</button>':"")+'</div><div id="admin-import-msg" role="status"></div><div id="admin-result" class="loading">Carregando…</div></div>');
+    $("new-row").onclick=()=>openForm(s,null);$("admin-search").oninput=ev=>{adminSearch=ev.target.value;if(isLab)labPage=0;displayAdminRows()};$("admin-export").onclick=exportAdmin;
+    if(isLab){$("admin-import").onclick=()=>$("admin-file").click();$("admin-file").onchange=importLaboratories;$("lab-activate-all").onclick=()=>changeLabPublication(true);$("lab-inactivate-all").onclick=()=>changeLabPublication(false)}
     if(isTicket){$("admin-category").onchange=ev=>{adminCategoryFilter=ev.target.value;displayAdminRows()};$("ticket-table").onclick=()=>{ticketMode="tabela";displayAdminRows()};$("ticket-kanban").onclick=()=>{ticketMode="kanban";displayAdminRows()}}
     try{const rows=await fetchRows(s.table,"id,"+s.fields.map(f=>f.key).join(","),{order:"id"});if(token!==screenToken||!canOperate())return;adminRows=rows;
         await Promise.all(s.fields.filter(f=>f.type==="relation").map(async f=>{try{let records=await fetchRows(f.options[0],"id,"+f.options[1]);if(token===screenToken&&canOperate())f.lookup=Object.fromEntries(records.map(a=>[a.id,a[f.options[1]]]))}catch{if(token===screenToken&&canOperate())f.lookup={}}}));
