@@ -60,6 +60,9 @@ function publicKeyOK(k){if(k.startsWith("sb_publishable_"))return true;try{const
 if(window.supabase&&publicKeyOK(SUPABASE_PUBLIC_KEY)){try{db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLIC_KEY,{auth:{storageKey:"uniconecta-auth-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}catch{}}
 const ready=()=>!!db;
 const canOperate=()=>perfil?.ativo===true&&["administrador","colaborador"].includes(perfil.perfil);
+const canConsult=()=>perfil?.ativo===true&&perfil.perfil==="consulta";
+const canAccess=()=>canOperate()||canConsult();
+const consultaRoutes=["alunos","calendario-admin","estagios-admin"];
 const isAdministrator=()=>perfil?.ativo===true&&perfil.perfil==="administrador";
 const configNote=()=>'<div class="notice warn">A conexão com o banco ainda não está configurada. A versão visual está disponível; os dados e o login serão ativados após a configuração da chave pública.</div>';
 const errorNote=()=>'<div class="notice error">Não foi possível consultar o banco de dados. Confira sua conexão ou tente novamente mais tarde.</div>';
@@ -74,9 +77,9 @@ const fmt=v=>v===null||v===undefined||v===""?"—":typeof v==="boolean"?(v?"Sim"
 function heading(t,d,extra=""){return '<div class="page-title"><div><h1>'+e(t)+'</h1><p>'+e(d)+'</p></div>'+extra+'</div>'}
 function appError(msg){return '<div class="notice error">'+e(msg)+'</div>'}
 let sidebarCollapsed=false;
-function shell(route,html){return '<div class="shell'+(sidebarCollapsed?' sidebar-collapsed':'')+'"><aside class="sidebar" id="sidebar"><div class="side-heading"><h4>Gestão operacional</h4><button type="button" class="side-toggle" data-sidebar-toggle aria-expanded="'+(!sidebarCollapsed)+'" aria-label="'+(sidebarCollapsed?'Expandir':'Recolher')+' barra lateral" title="'+(sidebarCollapsed?'Expandir':'Recolher')+' barra lateral">'+(sidebarCollapsed?'›':'‹')+'</button></div>'+adminLinks.filter(([r])=>r!=="usuarios"||isAdministrator()).map(([r,i,t])=>'<button class="side-btn '+(route===r?'active':'')+'" data-go="'+r+'" title="'+e(t)+'" aria-label="'+e(t)+'"><span class="side-icon" aria-hidden="true">'+i+'</span><span class="side-label">'+e(t)+'</span></button>').join("")+'<hr style="border:0;border-top:1px solid #ffffff22"><button class="side-btn" data-go="inicio" title="Área pública" aria-label="Área pública"><span class="side-icon" aria-hidden="true">↗</span><span class="side-label">Área pública</span></button></aside><section class="workspace">'+html+'</section></div>'}
+function shell(route,html){return '<div class="shell'+(sidebarCollapsed?' sidebar-collapsed':'')+'"><aside class="sidebar" id="sidebar"><div class="side-heading"><h4>Gestão operacional</h4><button type="button" class="side-toggle" data-sidebar-toggle aria-expanded="'+(!sidebarCollapsed)+'" aria-label="'+(sidebarCollapsed?'Expandir':'Recolher')+' barra lateral" title="'+(sidebarCollapsed?'Expandir':'Recolher')+' barra lateral">'+(sidebarCollapsed?'›':'‹')+'</button></div>'+adminLinks.filter(([r])=>canConsult()?consultaRoutes.includes(r):(r!=="usuarios"||isAdministrator())).map(([r,i,t])=>[r,i,canConsult()&&r==="estagios-admin"?"Campos de estágio":t]).map(([r,i,t])=>'<button class="side-btn '+(route===r?'active':'')+'" data-go="'+r+'" title="'+e(t)+'" aria-label="'+e(t)+'"><span class="side-icon" aria-hidden="true">'+i+'</span><span class="side-label">'+e(t)+'</span></button>').join("")+(canConsult()?"":'<hr style="border:0;border-top:1px solid #ffffff22"><button class="side-btn" data-go="inicio" title="Área pública" aria-label="Área pública"><span class="side-icon" aria-hidden="true">↗</span><span class="side-label">Área pública</span></button>')+'</aside><section class="workspace">'+html+'</section></div>'}
 function toggleSidebar(btn){sidebarCollapsed=!sidebarCollapsed;btn.closest(".shell").classList.toggle("sidebar-collapsed",sidebarCollapsed);const label=(sidebarCollapsed?"Expandir":"Recolher")+" barra lateral";btn.title=label;btn.setAttribute("aria-label",label);btn.setAttribute("aria-expanded",String(!sidebarCollapsed));btn.textContent=sidebarCollapsed?"›":"‹"}
-function header(route){const a=route.startsWith("admin/")||route==="painel"||adminLinks.some(x=>x[0]===route);$("header").innerHTML='<button class="hamburger" type="button" aria-label="Abrir menu" id="menu">☰</button><div class="logo" data-go="inicio" role="button" tabindex="0">Uni<span>Conecta</span></div><div class="brand-divider">Grupo Gavinho</div>'+(a?'<div class="spacer"></div>': '<nav id="public-nav">'+publicLinks.map(([r,t])=>'<button class="navlink '+(r===route?'active':'')+'" data-go="'+r+'">'+e(t)+'</button>').join("")+'</nav>')+(perfil?'<div class="user"><button class="btn light sm" data-go="painel">'+e(perfil.nome||"Minha conta")+'</button> <button class="btn light sm" id="logout">Sair</button></div>':'<button class="btn user" data-go="login">Entrar</button>');$("menu").onclick=()=>{($("sidebar")||$("public-nav"))?.classList.toggle("open")};if($("logout"))$("logout").onclick=logout}
+function header(route){const a=route.startsWith("admin/")||route==="painel"||adminLinks.some(x=>x[0]===route);$("header").innerHTML='<button class="hamburger" type="button" aria-label="Abrir menu" id="menu">☰</button><div class="logo" data-go="'+(canConsult()?"alunos":"inicio")+'" role="button" tabindex="0">Uni<span>Conecta</span></div><div class="brand-divider">Grupo Gavinho</div>'+(a?'<div class="spacer"></div>': '<nav id="public-nav">'+publicLinks.map(([r,t])=>'<button class="navlink '+(r===route?'active':'')+'" data-go="'+r+'">'+e(t)+'</button>').join("")+'</nav>')+(perfil?'<div class="user"><button class="btn light sm" data-go="'+(canConsult()?"alunos":"painel")+'">'+e(perfil.nome||"Minha conta")+'</button> <button class="btn light sm" id="logout">Sair</button></div>':'<button class="btn user" data-go="login">Entrar</button>');$("menu").onclick=()=>{($("sidebar")||$("public-nav"))?.classList.toggle("open")};if($("logout"))$("logout").onclick=logout}
 function login(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Gestão do<br>Semipresencial<br><span style="color:#39d4df">RJ e SP</span></h1><p>Gestão acadêmica e operacional em um único ambiente.</p></div><div class="login-form"><form id="login-form" class="login-card"><h1>Acesso à gestão</h1><p class="muted">Entre com sua conta autorizada.</p>'+(!ready()?configNote():'')+'<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Entrar</button><div id="login-msg"></div><button type="button" class="btn secondary" data-go="recuperar">Esqueceu sua senha?</button><button type="button" class="btn secondary" data-go="inicio">Voltar à página inicial</button></form></div></section>'}
 function recoveryRequest(){return '<section class="login-grid"><div class="login-brand"><div class="logo">Uni<span>Conecta</span></div><h1>Recuperação de acesso</h1><p>Utilize seu e-mail cadastrado para receber um código de recuperação.</p></div><div class="login-form"><form id="recovery-request" class="login-card"><h1>Esqueceu sua senha?</h1><p class="muted">Informe o e-mail utilizado para acessar o portal.</p>'+(!ready()?configNote():'')+'<label for="recover-email">E-mail cadastrado</label><input id="recover-email" type="email" autocomplete="email" value="'+e(recoveryEmail)+'" required><button class="btn" type="submit" '+(!ready()?'disabled':'')+'>Enviar e-mail de recuperação</button><div id="recovery-msg" role="status"></div><button type="button" class="btn secondary" data-go="codigo-recuperacao">Já recebi o código</button><button type="button" class="btn secondary" data-go="login">Voltar ao login</button></form></div></section>'}
 async function requestRecovery(ev){
@@ -185,7 +188,7 @@ async function updatePassword(ev){
 async function getProfile(){if(!db)return null;const {data:{user}}=await db.auth.getUser();if(!user)return null;const {data,error}=await db.from("uc_perfis").select("usuario_id,nome,perfil,ativo").eq("usuario_id",user.id).eq("ativo",true).maybeSingle();return error?null:data}
 function clearPrivateData(){clearStudentState();studentArchives=[];ticketCategoryRows=[];ticketAdminTab="tickets";adminCategoryFilter="";dashboardModule="";stageTab="campos";calendarMonth=null;calendarCriteria={};gradeAdminTab="horarios-admin";poloAdminTab="polos-admin";adminRows=[];adminSchema=null;adminSearch="";usersRows=[];publicCache={};for(const s of Object.values(F))for(const f of s.fields)delete f.lookup;}
 async function logout(){if(db)await db.auth.signOut({scope:"local"});perfil=null;clearPrivateData();nav("inicio");render()}
-async function signIn(ev){ev.preventDefault();if(!db)return;const button=ev.target.querySelector('button[type="submit"]');button.disabled=true;$("login-msg").innerHTML='<div class="loading">Verificando acesso…</div>';try{const {error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error){$("login-msg").innerHTML=appError("Não foi possível entrar. Confira suas credenciais.");return}perfil=await getProfile();if(!canOperate()){await db.auth.signOut({scope:"local"});perfil=null;$("login-msg").innerHTML=appError("Sua conta não está ativa ou ainda não possui um perfil autorizado para acessar a gestão.");return}nav("painel")}catch{$("login-msg").innerHTML=errorNote()}finally{button.disabled=false}}
+async function signIn(ev){ev.preventDefault();if(!db)return;const button=ev.target.querySelector('button[type="submit"]');button.disabled=true;$("login-msg").innerHTML='<div class="loading">Verificando acesso…</div>';try{const {error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error){$("login-msg").innerHTML=appError("Não foi possível entrar. Confira suas credenciais.");return}perfil=await getProfile();if(!canAccess()){await db.auth.signOut({scope:"local"});perfil=null;$("login-msg").innerHTML=appError("Sua conta não está ativa ou ainda não possui um perfil autorizado para acessar a gestão.");return}nav(canConsult()?"alunos":"painel")}catch{$("login-msg").innerHTML=errorNote()}finally{button.disabled=false}}
 async function fetchRows(table,columns,opts={}){if(!db)throw Error("not configured");let q=db.from(table).select(columns);if(opts.published)q=q.eq("publicado",true);q=q.order(opts.order||"id",{ascending:opts.ascending!==false});if(opts.order&&opts.order!=="id")q=q.order("id");let all=[];for(let start=0;;start+=500){const {data,error}=await q.range(start,start+499);if(error)throw error;all.push(...(data||[]));if((data||[]).length<500)break}return all}
 function tableHTML(headers,rows,cls=""){return rows.length?'<div class="table-wrap"><table class="'+cls+'"><thead><tr>'+headers.map(h=>'<th>'+e(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">Nenhum registro encontrado.</div>'}
 const publicConfig={cursos:["uc_cursos","nome,area,nivel,descricao,duracao,orientacoes","Cursos","Conheça os cursos do Semipresencial."],polos:["uc_polos","nome,regiao,cidade,endereco,horario_funcionamento,contato,informacoes","Polos","Consulte as unidades do Rio de Janeiro e São Paulo."],estagios:["uc_orientacoes_estagio","curso,disciplina,area_atuacao,carga_horaria,regiao,modulo,orientacoes,link_documento","Orientações de estágio","Consulte as orientações publicadas por curso."],comunicados:["uc_comunicados","titulo,mensagem,categoria,regiao,curso,polo,modulo,destaque,criado_em","Comunicados","Avisos e informações importantes."],horarios:["uc_horarios","area,regiao,modulo,polo,curso,disciplina,serie,atividade_pratica,dia_semana,data_aula,horario_inicio,horario_fim,observacoes","Grade de horários das práticas","Consulte a programação completa por polo e dia da semana."]};
@@ -597,7 +600,7 @@ function openUserForm(row){
         '<form id="user-form"><div class="form-grid"><div class="wide"><label for="user-name">Nome completo *</label><input id="user-name" maxlength="200" value="'+e(row?.nome||"")+'" required></div><div class="wide"><label for="user-email">E-mail institucional *</label><input type="email" id="user-email" maxlength="254" value="'+e(row?.email||"")+'" '+(row?'readonly':'')+' required></div>'+
         '<div><label for="user-role">Perfil *</label><select id="user-role">'+Object.entries(rolesDisplay).map(([k,v])=>'<option value="'+k+'" '+((row?.perfil||"consulta")===k?"selected":"")+'>'+e(v)+'</option>').join("")+'</select></div>'+
         (row?'<div><label for="user-active">Situação</label><select id="user-active"><option value="true" '+(row.ativo!==false?"selected":"")+'>Ativo</option><option value="false" '+(row.ativo===false?"selected":"")+'>Inativo</option></select></div>':'<div><label>Situação inicial</label><div class="tag status-pending">Aguardando ativação</div></div><div class="wide"><label for="user-mode">Forma de cadastro</label><select id="user-mode"><option value="link">Gerar link de convite</option><option value="email">Enviar convite por e-mail (requer SMTP)</option><option value="existing">Vincular conta existente</option></select></div>')+'</div>'+
-        '<p class="muted" style="font-size:13px">Administradores gerenciam usuários e registros. Colaboradores podem consultar, cadastrar, editar e excluir registros operacionais, mas não gerenciam usuários. O perfil Consulta ainda não está habilitado.</p><div id="user-msg" role="status"></div><div class="actions"><div class="spacer"></div><button type="button" class="btn secondary" id="close-user">Cancelar</button><button type="submit" class="btn">'+(row?"Salvar usuário":"Cadastrar usuário")+'</button></div></form></div></div>';
+        '<p class="muted" style="font-size:13px">Administradores gerenciam usuários e registros. Colaboradores podem consultar, cadastrar, editar e excluir registros operacionais, mas não gerenciam usuários. O perfil Consulta pode consultar a base ativa e histórica de alunos, o calendário gerencial e os campos de estágio, sem alterações, importação ou exportação.</p><div id="user-msg" role="status"></div><div class="actions"><div class="spacer"></div><button type="button" class="btn secondary" id="close-user">Cancelar</button><button type="submit" class="btn">'+(row?"Salvar usuário":"Cadastrar usuário")+'</button></div></form></div></div>';
     $("close-user").onclick=()=>{$("modal-root").innerHTML=""};
     $("user-form").onsubmit=async ev=>{
         ev.preventDefault();
@@ -888,7 +891,118 @@ async function importLaboratories(event){
         const {error}=await db.from("uc_polos_laboratorios").insert(fresh);if(error)throw Error("Não foi possível importar. Nenhum cadastro foi confirmado.");if(token===screenToken&&canOperate()){alert("Importados: "+fresh.length+" registros.");render()}
     }catch(err){if(token===screenToken)msg.innerHTML=appError(err.message||"Falha ao importar.")}finally{button.disabled=false}
 }
-async function render(){let token=++screenToken;const rawRoute=location.hash.slice(1)||"comunicados";const route=recoveryActive?"redefinir":(rawRoute==="administracao"?"usuarios":rawRoute==="relatorios"?"painel":["inicio","calendario"].includes(rawRoute)?"comunicados":rawRoute);current=route;const isAdmin=adminLinks.some(x=>x[0]===route);$("modal-root").dataset.busy="";$("modal-root").innerHTML="";$("footer").classList.toggle("hide",isAdmin&&!!perfil);if(isAdmin&&!canOperate()){nav("login");return}if(route==="usuarios"&&!isAdministrator()){nav("painel");return}header(route);if(route==="login"){$("app").innerHTML=login();$("login-form").onsubmit=signIn;if(recoveryMessage){$("login-msg").innerHTML='<div class="notice">'+e(recoveryMessage)+'</div>';recoveryMessage=""}}
+// Perfil Consulta — rotas independentes, sem reutilizar os controles de edição.
+async function consultaFetch(area,token,arquivo=null){
+    const rows=[];
+    for(let offset=0;;offset+=500){
+        if(token!==screenToken||!canConsult())return null;
+        const {data,error}=await db.rpc("uc_consulta_leitura",{p_area:area,p_offset:offset,p_limite:500,p_arquivo:arquivo});
+        if(token!==screenToken||!canConsult())return null;
+        if(error||!Array.isArray(data))throw Error("Consulta indisponível");
+        rows.push(...data);
+        if(data.length<500)return rows;
+    }
+}
+function consultaFilters(rows,filters){
+    return '<div class="filters"><div class="filter"><label for="consulta-query">Pesquisar registros</label><input type="search" id="consulta-query" placeholder="Digite para buscar"></div>'+filters.map(([k,l])=>'<div class="filter"><label for="consulta-'+k+'">'+e(l)+'</label><select id="consulta-'+k+'" data-consulta-filter="'+e(k)+'"><option value="">Todos</option>'+[...new Set(rows.map(r=>r[k]).filter(v=>v!==null&&v!==undefined&&v!=="").map(String))].sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true})).map(v=>'<option value="'+e(v)+'">'+e(v)+'</option>').join("")+'</select></div>').join("")+'<button class="btn secondary" id="consulta-clear">Limpar filtros</button></div>';
+}
+function consultaWireFilters(rows,cols,draw){
+    const query=$("consulta-query"),filters=[...document.querySelectorAll("[data-consulta-filter]")];
+    function refresh(){const q=studentNormalize(query.value);draw(rows.filter(r=>(!q||cols.some(([k])=>studentNormalize(r[k]).includes(q)))&&filters.every(s=>!s.value||String(r[s.dataset.consultaFilter]??"")===s.value)))}
+    query.oninput=refresh;filters.forEach(s=>s.onchange=refresh);
+    $("consulta-clear").onclick=()=>{query.value="";filters.forEach(s=>s.value="");refresh()};
+    refresh();
+}
+function consultaTable(rows,cols){
+    let page=0;const size=50, result=$("consulta-results"), pages=$("consulta-pages");
+    function draw(){
+        if(!canConsult()||$("consulta-results")!==result)return;
+        const total=Math.max(1,Math.ceil(rows.length/size));
+        page=Math.max(0,Math.min(page,total-1));
+        result.innerHTML=tableHTML(cols.map(c=>c[1]),rows.slice(page*size,(page+1)*size).map(r=>cols.map(([k])=>e(["data_inicio","data_fim"].includes(k)?dateFmt(r[k]):fmt(r[k])))));
+        pages.innerHTML='<span class="muted">'+rows.length.toLocaleString("pt-BR")+' registros encontrados</span><button class="btn secondary sm" id="consulta-prev" '+(page===0?"disabled":"")+'>Anterior</button><span>Página '+(page+1)+' de '+total+'</span><button class="btn secondary sm" id="consulta-next" '+(page>=total-1?"disabled":"")+'>Próxima</button>';
+        $("consulta-prev").onclick=()=>{page--;draw()};$("consulta-next").onclick=()=>{page++;draw()};
+    }
+    draw();
+}
+function consultaRenderTable(box,rows,cols,filters){
+    box.innerHTML='<section class="card">'+consultaFilters(rows,filters)+'</section><section class="card"><div id="consulta-results"></div><div class="student-pagination" id="consulta-pages"></div></section>';
+    consultaWireFilters(rows,cols,filtered=>consultaTable(filtered,cols));
+}
+const consultaStudentFilters=[["module","Módulo / competência"],["front","Presencialidade"],["course","Curso"],["uf","UF"],["campus","Polo"],["location","Local da presencialidade"],["shift","Turno"],["teacher","Professor"]];
+function consultaStudents(box,token){
+    let seq=0;
+    box.innerHTML='<div class="tabs"><button class="tab active" id="consulta-active">Base ativa</button><button class="tab" id="consulta-history">Histórico de alunos aptos</button></div><div id="consulta-students-body"></div>';
+    const body=$("consulta-students-body");
+    async function load(history){
+        const version=++seq;
+        if(!canConsult()||token!==screenToken)return;
+        $("consulta-active").classList.toggle("active",!history);$("consulta-history").classList.toggle("active",history);
+        body.innerHTML='<section class="card loading">Carregando registros…</section>';
+        const valid=()=>version===seq&&token===screenToken&&canConsult()&&$("consulta-students-body")===body;
+        try{
+            const data=await consultaFetch(history?"arquivos":"alunos",token);if(!valid()||!data)return;
+            if(!history){consultaRenderTable(body,data.map(r=>({...r,front:studentFront(r.front)})),studentColumns,consultaStudentFilters);return}
+            body.innerHTML='<section class="card"><h2>Histórico de módulos</h2><label for="consulta-archive">Selecione um arquivo de alunos aptos</label><select id="consulta-archive"><option value="">Selecione o módulo e a data de arquivamento</option>'+data.map(a=>'<option value="'+e(a.id)+'">'+e((a.modulo||"Sem módulo")+" — "+new Date(a.criado_em).toLocaleString("pt-BR")+" — "+a.quantidade+" registros")+'</option>').join("")+'</select>'+(!data.length?'<p class="muted">Nenhum histórico arquivado.</p>':'')+'</section><div id="consulta-archive-body"></div>';
+            let request=0;
+            $("consulta-archive").onchange=async ev=>{
+                const id=ev.target.value, req=++request, target=$("consulta-archive-body");
+                target.innerHTML=id?'<div class="card loading">Carregando histórico…</div>':"";
+                if(!id)return;
+                try{const rows=await consultaFetch("historico",token,id);if(!valid()||req!==request||!rows)return;consultaRenderTable(target,rows.map(r=>({...r,front:studentFront(r.front)})),studentColumns,consultaStudentFilters)}
+                catch{if(valid()&&req===request)target.innerHTML=errorNote()}
+            };
+        }catch{if(valid())body.innerHTML=errorNote()}
+    }
+    $("consulta-active").onclick=()=>load(false);$("consulta-history").onclick=()=>load(true);
+    load(false);
+}
+function consultaCalendar(box,rows){
+    const cols=F["calendario-admin"].fields.filter(f=>f.key!=="cor").map(f=>[f.key,f.label]);
+    const filters=[["modulo","Módulo"],["regiao","Região"],["presencialidade","Presencialidade"],["curso","Curso"],["polo","Polo"],["categoria","Categoria"],["status","Status"]];
+    let month=new Date(new Date().getFullYear(),new Date().getMonth(),1,12),filtered=[];
+    box.innerHTML='<section class="card">'+consultaFilters(rows,filters)+'<div class="calendar-heading"><div class="calendar-nav"><button class="btn secondary sm" id="consulta-cal-prev">‹</button><button class="btn secondary sm" id="consulta-cal-next">›</button><button class="btn secondary sm" id="consulta-cal-today">Hoje</button></div><h2 id="consulta-cal-label"></h2></div><div id="consulta-cal-grid"></div></section><section class="card"><h2>Eventos do mês selecionado</h2><div id="consulta-results"></div><div class="student-pagination" id="consulta-pages"></div></section><section class="card"><h2>Próximos eventos</h2><div id="consulta-upcoming"></div></section>';
+    function draw(){
+        const y=month.getFullYear(),m=month.getMonth(),daysCount=new Date(y,m+1,0,12).getDate(),offset=(month.getDay()+6)%7,today=localDateKey();
+        $("consulta-cal-label").textContent=month.toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+        $("consulta-cal-grid").innerHTML='<div class="calendar-scroll"><div class="calendar-grid">'+["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d=>'<div class="calendar-weekday">'+d+'</div>').join("")+Array.from({length:Math.ceil((offset+daysCount)/7)*7},(_,i)=>{
+            const d=new Date(y,m,i-offset+1,12),key=localDateKey(d),matches=calendarEvents(filtered,key);
+            return '<div class="calendar-day '+(d.getMonth()!==m?"outside ":"")+(key===today?"today":"")+'"><span class="calendar-number">'+d.getDate()+'</span>'+matches.slice(0,3).map(r=>'<button class="calendar-event" data-consulta-event="'+e(r.id)+'">'+e(r.titulo)+'</button>').join("")+(matches.length>3?'<button class="calendar-more" data-consulta-day="'+key+'">+'+(matches.length-3)+' eventos</button>':'')+'</div>';
+        }).join("")+'</div></div>';
+        const sorted=[...filtered].sort((a,b)=>calendarDate(a.data_inicio).localeCompare(calendarDate(b.data_inicio)));
+        const start=localDateKey(month),end=localDateKey(new Date(y,m+1,0,12));
+        consultaTable(sorted.filter(r=>calendarDate(r.data_inicio)<=end&&(calendarDate(r.data_fim)||calendarDate(r.data_inicio))>=start),cols);
+        const upcoming=sorted.filter(r=>(calendarDate(r.data_fim)||calendarDate(r.data_inicio))>=today);
+        $("consulta-upcoming").innerHTML=tableHTML(["Início","Atividade","Módulo","Região","Status"],upcoming.map(r=>[e(dateFmt(r.data_inicio)),e(r.titulo),e(fmt(r.modulo)),e(fmt(r.regiao)),e(fmt(r.status))]));
+        function detail(rs,title){
+            if(!canConsult())return;
+            $("modal-root").innerHTML='<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><h2>'+e(title)+'</h2>'+rs.map(r=>'<div class="card">'+cols.map(([k,l])=>'<p><strong>'+e(l)+':</strong> '+e(["data_inicio","data_fim"].includes(k)?dateFmt(r[k]):fmt(r[k]))+'</p>').join("")+'</div>').join("")+'<div class="actions"><button class="btn secondary" id="consulta-close">Fechar</button></div></div></div>';
+            $("consulta-close").onclick=()=>$("modal-root").innerHTML="";
+        }
+        document.querySelectorAll("[data-consulta-event]").forEach(b=>b.onclick=()=>detail(filtered.filter(r=>String(r.id)===b.dataset.consultaEvent),"Detalhes do evento"));
+        document.querySelectorAll("[data-consulta-day]").forEach(b=>b.onclick=()=>detail(calendarEvents(filtered,b.dataset.consultaDay),"Eventos de "+dateFmt(b.dataset.consultaDay)));
+    }
+    $("consulta-cal-prev").onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1,12);draw()};
+    $("consulta-cal-next").onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1,12);draw()};
+    $("consulta-cal-today").onclick=()=>{month=new Date(new Date().getFullYear(),new Date().getMonth(),1,12);draw()};
+    consultaWireFilters(rows,cols,rs=>{filtered=rs;draw()});
+}
+async function renderConsulta(route,token){
+    if(!canConsult()||!consultaRoutes.includes(route))return;
+    clearPrivateData();
+    const title=route==="alunos"?"Base de alunos":route==="calendario-admin"?"Calendário gerencial":"Campos de estágio";
+    $("app").innerHTML=shell(route,heading(title,"Acesso somente para consulta",'<span class="tag">Consulta</span>')+'<div id="consulta-body" class="loading">Carregando…</div>');
+    const box=$("consulta-body");box.className="";
+    if(route==="alunos"){consultaStudents(box,token);return}
+    try{
+        const rows=await consultaFetch(route==="calendario-admin"?"calendario":"campos",token);
+        if(!rows||token!==screenToken||!canConsult())return;
+        if(route==="calendario-admin")consultaCalendar(box,rows);
+        else consultaRenderTable(box,rows,F.campos.fields.map(f=>[f.key,f.label]),[["regiao","Região"],["status","Status"]]);
+    }catch{if(token===screenToken&&canConsult())box.innerHTML=errorNote()}
+}
+
+async function render(){let token=++screenToken;const rawRoute=location.hash.slice(1)||"comunicados";const route=recoveryActive?"redefinir":(rawRoute==="administracao"?"usuarios":rawRoute==="relatorios"?"painel":["inicio","calendario"].includes(rawRoute)?"comunicados":rawRoute);current=route;const isAdmin=adminLinks.some(x=>x[0]===route);$("modal-root").dataset.busy="";$("modal-root").innerHTML="";$("footer").classList.toggle("hide",isAdmin&&!!perfil);if(isAdmin&&!canAccess()){nav("login");return}if(canConsult()&&isAdmin&&!consultaRoutes.includes(route)){ $("app").innerHTML="";nav("alunos");return}if(route==="usuarios"&&!isAdministrator()){nav("painel");return}header(route);if(canConsult()&&isAdmin){await renderConsulta(route,token);return}if(route==="login"){$("app").innerHTML=login();$("login-form").onsubmit=signIn;if(recoveryMessage){$("login-msg").innerHTML='<div class="notice">'+e(recoveryMessage)+'</div>';recoveryMessage=""}}
 else if(route==="recuperar"){$("app").innerHTML=recoveryRequest();$("recovery-request").onsubmit=requestRecovery}
 else if(route==="codigo-recuperacao"){$("app").innerHTML=recoveryCodeView();$("recovery-code-form").onsubmit=verifyRecoveryCode;$("code-again").onclick=()=>nav("recuperar");$("code-back").onclick=()=>nav("login")}
 else if(route==="redefinir"){$("app").innerHTML=resetView();if($("reset-form"))$("reset-form").onsubmit=updatePassword;if($("cancel-reset"))$("cancel-reset").onclick=cancelReset;if($("new-recovery"))$("new-recovery").onclick=leaveRecovery;if($("verify-recovery"))$("verify-recovery").onclick=verifyRecoveryLink;if($("code-from-link"))$("code-from-link").onclick=openRecoveryCode}
@@ -896,7 +1010,7 @@ else if(publicConfig[route])await renderPublic(route,token);else if(route==="pai
 document.addEventListener("click",ev=>{const toggle=ev.target.closest("[data-sidebar-toggle]");if(toggle){toggleSidebar(toggle);return}let go=ev.target.closest("[data-go]");if(go){nav(go.dataset.go);return}const catalog=ev.target.closest("[data-catalog-admin]");if(catalog){if(current==="horarios-admin")gradeAdminTab=catalog.dataset.catalogAdmin;else if(current==="polos-admin")poloAdminTab=catalog.dataset.catalogAdmin;render();return}const ticketTab=ev.target.closest("[data-ticket-tab]");if(ticketTab){ticketAdminTab=ticketTab.dataset.ticketTab;render();return}let st=ev.target.closest("[data-stage]");if(st){stageTab=st.dataset.stage;render();return}let manage=ev.target.closest("[data-user-manage]");if(manage){const u=usersRows.find(x=>x.usuario_id===manage.dataset.userManage);if(u)openUserActions(u);return}let uedit=ev.target.closest("[data-user-edit]");if(uedit){let u=usersRows.find(x=>x.usuario_id===uedit.dataset.userEdit);if(u)openUserForm(u);return}let edit=ev.target.closest("[data-edit]");if(edit&&adminSchema){let r=adminRows.find(x=>x.id===edit.dataset.edit);if(r)openForm(adminSchema,r)}});document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&$("modal-root").dataset.busy!=="1")$("modal-root").innerHTML="";if(ev.key==="Enter"&&ev.target.matches("[data-go][role=button]"))nav(ev.target.dataset.go)});window.addEventListener("hashchange",render);
 if(db){
     db.auth.onAuthStateChange((event,session)=>{
-        if(event==="SIGNED_OUT"){const wasAuthorized=canOperate();perfil=null;clearPrivateData();recoveryAuthorized=false;passwordUserId=null;if(wasAuthorized){++screenToken;$("modal-root").innerHTML="";if(adminLinks.some(x=>x[0]===current)){nav("login");render()}}}
+        if(event==="SIGNED_OUT"){const wasAuthorized=canAccess();perfil=null;clearPrivateData();recoveryAuthorized=false;passwordUserId=null;if(wasAuthorized){++screenToken;$("modal-root").innerHTML="";if(adminLinks.some(x=>x[0]===current)){nav("login");render()}}}
     });
 }
 (async()=>{
@@ -914,7 +1028,7 @@ if(db){
                 }
             }else{
                 perfil=await getProfile();
-                if(perfil&&!canOperate()){perfil=null;await db.auth.signOut({scope:"local"})}
+                if(perfil&&!canAccess()){perfil=null;await db.auth.signOut({scope:"local"})}
             }
         }catch{perfil=null;recoveryAuthorized=false;passwordUserId=null}
     }
